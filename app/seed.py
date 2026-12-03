@@ -173,6 +173,8 @@ def seed_database(conn: sqlite3.Connection) -> dict[str, int]:
 
 
 RESET_ORDER = [
+    "prepayment_sessions",
+    "prepayments",
     "trials",
     "recognition_records",
     "recognitions",

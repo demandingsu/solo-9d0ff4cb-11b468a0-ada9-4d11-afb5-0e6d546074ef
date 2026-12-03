@@ -17,7 +17,7 @@
 >>> POST /api/trials -> HTTP 201
     请求: {"student_id": "S2026001", "tentative": [{"required_course_id": "R2", "combo_id": "C21"}]}
   [PASS] 创建试算单成功
-    试算单 T-E2959943FB3A；创建时暂选校验错误：[]
+    试算单 T-64906064D028；创建时暂选校验错误：[]
   [PASS] 暂选 R2→C21 当前合规（记录存在且未被占用）
 
   --- 无老师暂选：全局最省学时方案（沿用已确认 R3→C31）---
@@ -49,17 +49,17 @@
 >>> GET /api/students/S2026001 -> HTTP 200
   [PASS] 试算后 S2026001 仍只有种子确认 R3（试算不占记录）
 
->>> POST /api/trials/T-E2959943FB3A/confirm -> HTTP 201
+>>> POST /api/trials/T-64906064D028/confirm -> HTTP 201
   [PASS] 合规但增加补修的暂选确认成功（201，1 项）
-    确认结果：{"batch_id": "B-5BD6BA0D42C8", "student_id": "S2026001", "trial_id": "T-E2959943FB3A", "confirmed_count": 1, "confirmed": [{"recognition_id": 3, "required_course_id": "R2", "combo_id": "C21", "record_ids": [1]}], "message": "整批确认成功；试算本身不占记录，此刻起相关外校记录被正式占用"}
+    确认结果：{"batch_id": "B-81FEE732F6E7", "student_id": "S2026001", "trial_id": "T-64906064D028", "confirmed_count": 1, "confirmed": [{"recognition_id": 3, "required_course_id": "R2", "combo_id": "C21", "record_ids": [1]}], "settlements": [], "settlement_count": 0, "message": "整批确认成功；试算本身不占记录，此刻起相关外校记录被正式占用"}
 
 >>> GET /api/students/S2026001 -> HTTP 200
   [PASS] 确认后 S2026001 抵认态为 {'R3': 'C31', 'R2': 'C21'}
 
->>> GET /api/trials/T-E2959943FB3A -> HTTP 200
+>>> GET /api/trials/T-64906064D028 -> HTTP 200
   [PASS] 试算单状态已置为 confirmed
 
->>> POST /api/trials/T-E2959943FB3A/confirm -> HTTP 409
+>>> POST /api/trials/T-64906064D028/confirm -> HTTP 409
   [PASS] 重复确认同一试算被拒（409 TRIAL_ALREADY_CONFIRMED）
 
 ==============================================================================
@@ -73,20 +73,20 @@
 >>> POST /api/trials -> HTTP 201
     请求: {"student_id": "S2026002", "tentative": [{"required_course_id": "R1", "combo_id": "C12"}]}
   [PASS] 旧试算创建成功（当时 R1→C12 所需 MATH-EXT-01/02 均空闲）
-    旧试算 T-D1ED235E9A48：基线补修 120，带暂选 144，Δ+24
+    旧试算 T-E16141F77761：基线补修 120，带暂选 144，Δ+24
   [PASS] 旧试算创建时暂选合规
 
 >>> POST /api/confirmations -> HTTP 201
     请求: {"student_id": "S2026002", "selections": [{"required_course_id": "R2", "combo_id": "C21"}]}
   [PASS] 期间另一批确认 R2→C21 成功（占用 MATH-EXT-01）
 
->>> GET /api/trials/T-D1ED235E9A48 -> HTTP 200
-    旧试算复检：stale=True valid=False fingerprint eb212d3ca1fccc73 → 1b12460b424642cc
+>>> GET /api/trials/T-E16141F77761 -> HTTP 200
+    旧试算复检：stale=True valid=False fingerprint eb212d3ca1fccc73 → 5b95f6424cfb645c
       冲突预检：[RECORD_ALREADY_USED] 外校记录 MATH-EXT-01（高等数学（外校））已被确认抵认 R2→C21 占用，每条外校记录只能使用一次
   [PASS] GET 旧试算已能检出状态过期与冲突
   [PASS] 冲突原因包含 RECORD_ALREADY_USED（MATH-EXT-01 已被 R2→C21 占用）
 
->>> POST /api/trials/T-D1ED235E9A48/confirm -> HTTP 409
+>>> POST /api/trials/T-E16141F77761/confirm -> HTTP 409
   [PASS] 确认旧试算被整批退回（HTTP 409 BATCH_INVALID）
     退回明细错误码：["RECORD_ALREADY_USED"]
     退回信息：本批抵认存在无效项，已整批退回；未写入任何确认，原有确认照旧
@@ -97,7 +97,7 @@
     冲突后 S2026002 确认态：{'R3': 'C31', 'R2': 'C21'}
   [PASS] 旧试算的 R1→C12 未写入；种子 R3 与期间 R2 确认均照旧保留
 
->>> GET /api/trials/T-D1ED235E9A48 -> HTTP 200
+>>> GET /api/trials/T-E16141F77761 -> HTTP 200
   [PASS] 旧试算状态标记为 conflict
 
 ==============================================================================
@@ -183,5 +183,109 @@
     上限拦截信息：每名学生最多 16 条外校修课记录，该生已有 16 条，不能再添加
 
 ==============================================================================
-全部演示断言通过 ✅  （两个规定场景 + 整批退回 + 16 条上限均符合预期）
+场景三：S2026002 陈晨 —— 预缴单 + 课次登记与整批确认交错
+==============================================================================
+
+>>> POST /api/prepayments -> HTTP 201
+    请求: {"student_id": "S2026002", "required_course_id": "R1", "prepaid_hours": 40, "unit_price_cents": 1200}
+  [PASS] 教务开 R1 预缴单：40 学时 × 12.00 元/学时
+
+>>> POST /api/prepayments -> HTTP 201
+    请求: {"student_id": "S2026002", "required_course_id": "R4", "prepaid_hours": 30, "unit_price_cents": 900}
+  [PASS] 再开 R4 预缴单：30 学时 × 9.00 元/学时
+
+>>> GET /api/students/S2026002/prepayments/R1 -> HTTP 200
+  [PASS] 未确认时财务查单显示「待结算」，应退额为空
+  [PASS] 待结算时不给应退金额
+
+>>> POST /api/prepayments/1/sessions -> HTTP 201
+    请求: {"session_no": "S-R1-01", "hours": 12}
+  [PASS] 课次 S-R1-01 首次登记 12 学时，出回执
+
+>>> POST /api/prepayments/1/sessions -> HTTP 200
+    请求: {"session_no": "S-R1-01", "hours": 12}
+  [PASS] 同一课次按原学时重报 → 200 原回执，不重复计费
+
+>>> POST /api/prepayments/1/sessions -> HTTP 409
+    请求: {"session_no": "S-R1-01", "hours": 20}
+  [PASS] 同一课次改报学时被拒（409 SESSION_HOURS_MISMATCH），原回执照旧
+
+>>> POST /api/prepayments/1/sessions -> HTTP 409
+    请求: {"session_no": "S-R1-02", "hours": 29}
+  [PASS] 累计 12+29=41 超出预缴 40，本次登记退回（SESSION_HOURS_EXCEED）
+
+>>> GET /api/students/S2026002/prepayments/R1 -> HTTP 200
+  [PASS] 被拒的登记未计入：已上学时仍为 12、课次 1 条
+
+>>> POST /api/prepayments/2/sessions -> HTTP 201
+    请求: {"session_no": "S-R4-01", "hours": 6}
+  [PASS] R4 登记课次 S-R4-01 已上 6 学时
+
+>>> POST /api/confirmations -> HTTP 409
+    请求: {"student_id": "S2026002", "selections": [{"required_course_id": "R1", "combo_id": "C11"}, {"required_course_id": "R4", "combo_id": "C41"}]}
+  [PASS] 含无效项的整批确认被退回（409 BATCH_INVALID）
+  [PASS] 退回原因含 RECORD_ALREADY_USED（MATH-EXT-01 已被前序 R2→C21 占用）
+
+>>> GET /api/students/S2026002/prepayments/R1 -> HTTP 200
+
+>>> GET /api/students/S2026002/prepayments/R4 -> HTTP 200
+  [PASS] 整批失败后两张预缴单都仍是「待结算」（只有整批成功才结算）
+  [PASS] 整批失败后课次记录照旧、已上学时不丢
+
+>>> GET /api/students/S2026002 -> HTTP 200
+  [PASS] 整批失败后确认态未新增（合法的 R4 也未写入，当前 {'R3': 'C31', 'R2': 'C21'}）
+
+>>> POST /api/prepayments/1/sessions -> HTTP 201
+    请求: {"session_no": "S-R1-02", "hours": 8}
+  [PASS] 失败批之后继续登记新课次 S-R1-02 8 学时（交错允许）
+
+>>> POST /api/confirmations -> HTTP 201
+    请求: {"student_id": "S2026002", "selections": [{"required_course_id": "R4", "combo_id": "C41"}]}
+  [PASS] 合规批次（仅 R4→C41）确认成功，只结算本批涉及的 R4 预缴单
+  [PASS] 结算快照：已上 6 学时、未用 24 学时、应退 216.00 元（24 × 900 分）
+
+>>> GET /api/students/S2026002/prepayments/R4 -> HTTP 200
+  [PASS] 财务查单 R4 显示「已结算」
+  [PASS] 应退额 = 未用学时 × 预缴单价 = 21600 分
+  [PASS] 查单给出抵认批次号（与本次确认批次一致）
+  [PASS] 查单给出抵认组合 R4→C41
+  [PASS] 查单给出已上学时 6
+
+>>> GET /api/students/S2026002/prepayments/R1 -> HTTP 200
+  [PASS] 未被本批涉及的 R1 预缴单仍待结算（已上学时 20 照常累计）
+
+>>> POST /api/prepayments/2/sessions -> HTTP 409
+    请求: {"session_no": "S-R4-02", "hours": 3}
+  [PASS] 确认后登记新课次被拒（409 PREPAYMENT_SETTLED）
+
+>>> POST /api/prepayments/2/sessions -> HTTP 200
+    请求: {"session_no": "S-R4-01", "hours": 6}
+  [PASS] 确认后同课次原学时重报仍返回原回执（幂等，不产生新计费）
+
+>>> POST /api/prepayments -> HTTP 409
+    请求: {"student_id": "S2026002", "required_course_id": "R4", "prepaid_hours": 10, "unit_price_cents": 700}
+  [PASS] 确认后新开同必修预缴单被拒（409 REQUIRED_ALREADY_CONFIRMED）
+
+>>> GET /api/students/S2026002/prepayments/R4 -> HTTP 200
+  [PASS] 回查金额与结算快照完全不变
+
+>>> POST /api/prepayments -> HTTP 201
+    请求: {"student_id": "S2026002", "required_course_id": "R5", "prepaid_hours": 80, "unit_price_cents": 1500}
+  [PASS] 再开 R5 预缴单：80 学时 × 15.00 元/学时
+
+>>> POST /api/prepayments/3/sessions -> HTTP 201
+    请求: {"session_no": "S-R5-01", "hours": 20}
+
+>>> POST /api/trials -> HTTP 201
+    请求: {"student_id": "S2026002", "tentative": [{"required_course_id": "R5", "combo_id": "C51"}]}
+  [PASS] 凭 R5→C51 发起试算单
+
+>>> POST /api/trials/T-4E579DEE0E58/confirm -> HTTP 201
+  [PASS] 凭试算单确认成功，同样结算 R5 预缴单
+
+>>> GET /api/students/S2026002/prepayments/R5 -> HTTP 200
+  [PASS] 凭试算单确认的结算结果：应退 (80-20)×1500 = 90000 分
+
+==============================================================================
+全部演示断言通过 ✅  （抵认两场景 + 整批退回 + 16 条上限 + 退费核算交错场景均符合预期）
 ==============================================================================

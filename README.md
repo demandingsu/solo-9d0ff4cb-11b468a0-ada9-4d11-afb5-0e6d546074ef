@@ -1,6 +1,7 @@
-# 交换生返校选课 · 外校抵认与补修试算 API
+# 交换生返校选课 · 外校抵认补修试算 + 退费核算 API
 
 教务老师在交换生返校选课前，用本服务回答一个问题：**指定几项外校课抵认（老师暂选组合）后，学生会多补多少学时的课？**
+外校课抵认批下来后，财务用同一服务回答另一个问题：**按已上学时，预缴的剩余学时该退多少钱？**
 
 - FastAPI + SQLite（标准库 `sqlite3`，无额外数据库服务）
 - 数据：必修学时、每门必修认可的外校课组合（可多候选）、学生已修外校记录（**每生最多 16 条**）
@@ -8,6 +9,11 @@
 - 试算沿用已确认抵认，对比「无老师暂选」与「带老师暂选」两种情形下**最省学时的补修清单与学时差**
 - **试算不占用记录**；合规的暂选即使增加补修学时也能确认
 - 确认时按当前记录重新核对：**一批中一项无效即整批退回，原有确认照旧**（单事务 + 唯一约束兜底）
+- 退费核算：按「学号 + 必修课」开预缴单（预缴学时、每学时单价整数分）→ 按课次号登记已上学时
+  （同课次原学时重报返回原回执，改报学时或累计超预缴则退回）→ **课次必须先于确认登记计费**，
+  **只有整批确认成功才结算本批涉及的预缴单**；确认后拒绝登记新课次与新开预缴单。
+  财务查单：未确认显示「待结算」；确认后按 **(预缴学时 − 已上学时) × 预缴单价** 列出应退额，
+  同时给出已上学时与抵认批次；金额在结算时冻结快照，**回查不变**。
 - 启动后在 <http://localhost:8000/docs> 使用 Swagger UI 演示
 
 ## 一、用 Docker Compose 启动（推荐）
@@ -71,14 +77,24 @@ python3 scripts/demo.py http://localhost:8000
    响应 `result.comparison` 给出：基线补修 **56** 学时、带暂选 **96** 学时、`delta_makeup_hours: 40`、
    `tentative_causes_more: true`；两份 `makeup_list` 即各自最省补修清单。
 5. 复制响应里的 `trial_id`，调 `POST /api/trials/{trial_id}/confirm` → 201（更差但合规，照样确认）。
-6. 旧试算冲突剧情：
+6. 退费核算剧情（场景三）：
+   - `POST /api/prepayments`，body `{"student_id":"S2026002","required_course_id":"R1","prepaid_hours":40,"unit_price_cents":1200}` → 201，记下 `prepayment_id`；
+   - `GET /api/students/S2026002/prepayments/R1` → `status_label=待结算`、`amount.refund_cents=null`；
+   - `POST /api/prepayments/{id}/sessions` 登记 `{"session_no":"S-R1-01","hours":12}` → 201 回执；
+     同 body 再报一次 → **200 原回执**（`idempotent=true`）；改学时 → 409 `SESSION_HOURS_MISMATCH`；
+     再报 29 学时 → 409 `SESSION_HOURS_EXCEED`（累计 41 > 40）；
+   - 提交一批含无效项的确认 → 409 `BATCH_INVALID`；两张预缴单仍「待结算」、课次记录照旧；
+   - 继续交错登记课次后提交合规批次 → 201，`settlements` 只含本批涉及的预缴单；
+   - 财务再查单 → `已结算`、`amount.refund_cents=未用学时×单价`、`settlement.batch_id` 为确认批次；
+     之后 `POST .../sessions` 新课次 → 409 `PREPAYMENT_SETTLED`，再开同必修预缴单 → 409 `REQUIRED_ALREADY_CONFIRMED`；回查金额不变。
+7. 旧试算冲突剧情：
    - `POST /api/trials` 对 `S2026002` 暂选 `R1→C12`，记下 `trial_id`（旧试算）；
    - `POST /api/confirmations` 对 `S2026002` 提交 `[{"required_course_id":"R2","combo_id":"C21"}]`
      （事后占用 `MATH-EXT-01`）；
    - `GET /api/trials/{旧trial_id}` → `live_check.stale=true, valid=false`，错误码 `RECORD_ALREADY_USED`；
    - `POST /api/trials/{旧trial_id}/confirm` → **409 BATCH_INVALID**，整批退回；
      再 `GET /api/students/S2026002` 可见种子确认 `R3→C31` 与期间确认 `R2→C21` 都在，唯独 `R1` 未写入。
-7. 边界：`POST /api/students/S2026001/records` 反复加记录到第 17 条 → `409 RECORD_LIMIT`。
+8. 边界：`POST /api/students/S2026001/records` 反复加记录到第 17 条 → `409 RECORD_LIMIT`。
 
 ## 四、API 一览
 
@@ -97,15 +113,37 @@ python3 scripts/demo.py http://localhost:8000
 | GET | `/api/trials/{tid}` | 旧试算快照 + 按当前记录的冲突复检（指纹 stale） |
 | POST | `/api/trials/{tid}/confirm` | 按当前记录确认该试算暂选，整批事务 |
 | POST | `/api/confirmations` | 直接提交一批确认，同样整批核对、事务写入 |
+| POST | `/api/prepayments` | 教务开预缴单（学号 + 必修课；预缴学时、单价整数分；每生每课限一笔） |
+| GET | `/api/prepayments` | 预缴单列表（按学号/必修课过滤，财务口径） |
+| GET | `/api/students/{id}/prepayments/{req_id}` | 财务查单：待结算 / 已结算应退额 + 已上学时 + 抵认批次 |
+| GET | `/api/prepayments/{pid}` | 按预缴单号查单（同财务口径） |
+| POST | `/api/prepayments/{pid}/sessions` | 按课次号登记已上学时；同课次原学时重报返回原回执（200） |
 | POST | `/api/admin/reset-demo` | 清空并重播种子（演示可重复） |
 
 错误体统一为 `{"error": {"code", "message", "details"}}`，常用码：
 `STUDENT_NOT_FOUND`、`COMBO_NOT_FOUND`、`COMBO_MISMATCH`、`REQUIRED_NOT_FOUND`、
 `RECORD_MISSING`、`RECORD_ALREADY_USED`、`RECORD_CONFLICT_IN_BATCH`、
 `REQUIRED_ALREADY_CONFIRMED`、`DUPLICATE_REQUIRED`、`RECORD_LIMIT`、`RECORD_DUPLICATE`、
-`RECORD_IN_USE`、`BATCH_INVALID`、`TRIAL_ALREADY_CONFIRMED`。
+`RECORD_IN_USE`、`BATCH_INVALID`、`TRIAL_ALREADY_CONFIRMED`；
+退费核算：`PREPAYMENT_EXISTS`、`PREPAYMENT_NOT_FOUND`、`PREPAYMENT_SETTLED`、
+`SESSION_HOURS_MISMATCH`、`SESSION_HOURS_EXCEED`、`REQUIRED_ALREADY_CONFIRMED`。
 
-## 五、数据模型与求解口径
+## 五、退费核算口径（关键规则）
+
+- **一笔一必修**：同一学号同一必修课至多一笔预缴单；预缴单未结算前可反复登记课次。
+- **课次先行**：课次登记必须在对应必修课抵认确认**之前**完成；确认后预缴单结算，
+  拒绝登记新课次、拒绝新开预缴单（`PREPAYMENT_SETTLED` / `REQUIRED_ALREADY_CONFIRMED`）。
+- **回执幂等**：同一课次号按原学时重报 → 返回原回执且不重复计费；改报学时 → 409，
+  原回执与已上学时照旧；累计已上学时超过预缴学时 → 409，整条登记退回。
+- **整批结算**：直接 `POST /api/confirmations` 与凭试算单确认走同一事务；
+  **只有整批确认成功才结算本批涉及的预缴单**，整批退回时预缴单仍「待结算」、
+  课次记录与已上学时原样保留；未开预缴单的必修确认时 `settlement_count=0`。
+- **金额冻结**：结算时快照 `settled_attended_hours` 与 `refund_cents =
+  (prepaid_hours − attended_hours) × unit_price_cents`，并记录 `settlement_batch_id`；
+  财务查单读快照，后续任何批次/登记都不影响已结算金额（回查不变）。
+- 金额全程整数分，`refund_yuan` 为展示字符串；未确认时 `amount.refund_cents=null`。
+
+## 六、数据模型与求解口径
 
 ```
 students 1—N student_records（每生 ≤16，UNIQUE(student, ext_code)）
@@ -113,6 +151,9 @@ required_courses 1—N combos 1—N combo_items N—1 ext_courses
 students 1—N recognitions N—1 combos
 recognitions 1—N recognition_records N—1 student_records（UNIQUE(record_id) 全局一条记录只用一次）
 trials（试算快照，不关联 recognition_records，即不占记录）
+students 1—N prepayments（UNIQUE(student, required_course)；pending/settled）
+prepayments 1—N prepayment_sessions（同一预缴单同一课次号唯一；回执号全局唯一）
+prepayments.settlement_recognition_id N—1 recognitions（结算所依据的抵认）
 ```
 
 - 组合可行性：组合内每个外校代码都能在该生记录中找到（按 `ext_code` 匹配）。
@@ -124,7 +165,7 @@ trials（试算快照，不关联 recognition_records，即不占记录）
   锁定项（已确认 + 老师暂选）先占用记录，其余必修求全局最小补修学时；
   同分时按「占用记录更少 → 组合 id 字典序」确定唯一方案。
 
-## 六、目录结构
+## 七、目录结构
 
 ```
 app/
@@ -134,10 +175,12 @@ app/
   errors.py        # 统一业务错误
   solver.py        # 位掩码 DP 最省补修求解与方案对比
   seed.py          # 演示种子数据与重置
-  service.py       # 状态装载、整批校验、试算编排、确认事务
+  service.py       # 状态装载、整批校验、试算编排、确认事务（含结算钩子）
+  refunds.py       # 预缴单、课次回执、确认后结算、财务查单
   routers/api.py   # 全部 HTTP 路由
 scripts/demo.py    # 端到端演示（纯标准库，含断言）
-tests/test_api.py  # 17 个 pytest 用例（TestClient + 临时 SQLite）
+tests/test_api.py    # 17 个抵认试算用例
+tests/test_refunds.py # 14 个退费核算用例（TestClient + 临时 SQLite）
 docs/              # 实测输出存档
 Dockerfile / docker-compose.yml / requirements.txt / pytest.ini
 ```

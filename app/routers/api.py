@@ -1,13 +1,15 @@
-"""HTTP 路由：学生/记录、目录、试算、确认、演示重置。"""
+"""HTTP 路由：学生/记录、目录、试算、确认、退费核算、演示重置。"""
 from __future__ import annotations
 
 import sqlite3
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.db import get_conn
-from app.schemas import ConfirmBatchIn, RecordCreate, StudentCreate, TrialCreate
-from app import service
+from app.schemas import (
+    ConfirmBatchIn, PrepaymentCreate, RecordCreate, SessionCreate, StudentCreate, TrialCreate,
+)
+from app import service, refunds
 
 router = APIRouter(prefix="/api", tags=["抵认试算与确认"])
 
@@ -89,6 +91,59 @@ def confirm_trial(trial_id: str, conn: sqlite3.Connection = Depends(get_conn)):
 )
 def confirm_batch(body: ConfirmBatchIn, conn: sqlite3.Connection = Depends(get_conn)):
     return service.confirm_selections(conn, body)
+
+
+# ---------------- 退费核算：预缴单与课次登记 ----------------
+
+@router.post(
+    "/prepayments",
+    status_code=201,
+    summary="教务开预缴单（学号 + 必修课；预缴学时、每学时单价整数分）",
+    tags=["退费核算"],
+)
+def open_prepayment(body: PrepaymentCreate, conn: sqlite3.Connection = Depends(get_conn)):
+    return refunds.open_prepayment(conn, body)
+
+
+@router.get("/prepayments", summary="预缴单列表（可按学号/必修课过滤）", tags=["退费核算"])
+def list_prepayments(
+    student_id: str | None = Query(default=None, examples=["S2026001"]),
+    required_course_id: str | None = Query(default=None, examples=["R2"]),
+    conn: sqlite3.Connection = Depends(get_conn),
+):
+    return {
+        "prepayments": refunds.find_prepayments(conn, student_id, required_course_id),
+    }
+
+
+@router.get(
+    "/students/{student_id}/prepayments/{required_course_id}",
+    summary="财务查单：未确认显示待结算；确认后按未用学时×单价列应退额（快照不变）",
+    tags=["退费核算"],
+)
+def finance_statement(student_id: str, required_course_id: str,
+                      conn: sqlite3.Connection = Depends(get_conn)):
+    return refunds.finance_statement(conn, student_id, required_course_id)
+
+
+@router.get("/prepayments/{prepayment_id}", summary="按预缴单号查单（同财务口径）", tags=["退费核算"])
+def get_prepayment(prepayment_id: int, conn: sqlite3.Connection = Depends(get_conn)):
+    return refunds.get_prepayment(conn, prepayment_id)
+
+
+@router.post(
+    "/prepayments/{prepayment_id}/sessions",
+    status_code=201,
+    summary="按课次号登记已上学时；同课次原学时重报返回原回执（200）",
+    responses={200: {"description": "同一课次按原学时重报：返回原回执，不重复计费"}},
+    tags=["退费核算"],
+)
+def register_session(prepayment_id: int, body: SessionCreate,
+                     response: Response, conn: sqlite3.Connection = Depends(get_conn)):
+    receipt, created = refunds.register_session(conn, prepayment_id, body)
+    if not created:
+        response.status_code = 200
+    return receipt
 
 
 # ---------------- 演示辅助 ----------------

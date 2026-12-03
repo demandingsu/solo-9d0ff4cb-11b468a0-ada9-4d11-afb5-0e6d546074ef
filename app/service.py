@@ -15,6 +15,7 @@ import uuid
 from typing import Any
 
 from app.errors import APIError, bad_request, conflict, not_found
+from app import refunds
 from app.schemas import ConfirmBatchIn, RecordCreate, TrialCreate
 from app.solver import MAX_RECORDS, build_plan, compare_plans, make_option
 
@@ -496,6 +497,10 @@ def apply_batch(conn: sqlite3.Connection, student_id: str,
                     "combo_id": item["combo_id"],
                     "record_ids": item["option"]["record_ids"],
                 })
+            # 只有整批确认成功才结算本批涉及的预缴单（同一事务，失败随整批回滚）
+            settlements = refunds.settle_prepayments_for_batch(
+                conn, student_id, created, batch_id
+            )
             if trial_id is not None:
                 conn.execute(
                     "UPDATE trials SET status='confirmed',"
@@ -514,7 +519,14 @@ def apply_batch(conn: sqlite3.Connection, student_id: str,
         "trial_id": trial_id,
         "confirmed_count": len(created),
         "confirmed": created,
-        "message": "整批确认成功；试算本身不占记录，此刻起相关外校记录被正式占用",
+        "settlements": settlements,
+        "settlement_count": len(settlements),
+        "message": (
+            "整批确认成功；试算本身不占记录，此刻起相关外校记录被正式占用。"
+            "本批涉及的预缴单已结算，应退额按确认前已上学时快照冻结"
+            if settlements else
+            "整批确认成功；试算本身不占记录，此刻起相关外校记录被正式占用"
+        ),
     }
 
 

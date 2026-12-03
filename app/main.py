@@ -38,13 +38,18 @@ app = FastAPI(
         "试算沿用已确认抵认，比较「无老师暂选」与「带暂选」两种情形下最省学时的补修清单与学时差；"
         "试算不占用记录。合规的暂选即使增加补修学时也可确认；确认时按当前记录核对，"
         "一批中一项无效即整批退回，原有确认照旧。\n\n"
-        "推荐演示路径：`POST /api/admin/reset-demo` → `POST /api/trials`（看 +40 学时）"
-        "→ `POST /api/trials/{id}/confirm` → 对 S2026002 造冲突后确认旧试算（409）。"
+        "退费核算：教务按「学号 + 必修课」开预缴单（预缴学时、每学时单价整数分），"
+        "按课次号登记已上学时；课次必须先于确认登记，整批确认成功才结算本批涉及的预缴单，"
+        "应退额 = (预缴学时 − 已上学时) × 单价并冻结快照，财务回查金额不变。\n\n"
+        "推荐演示路径：`POST /api/admin/reset-demo` → `POST /api/prepayments` 开单"
+        "（未确认时查单显示待结算）→ 登记若干课次 → `POST /api/trials` + 确认"
+        "→ 财务查单看到应退额与抵认批次。"
     ),
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
     openapi_tags=[
         {"name": "抵认试算与确认", "description": "学生记录、目录、试算、整批确认与演示重置"},
+        {"name": "退费核算", "description": "预缴单、课次登记回执、确认后结算与财务查单"},
     ],
 )
 
@@ -72,12 +77,14 @@ def root():
         "redoc": "/redoc",
         "health": "/health",
         "demo_script": "python scripts/demo.py",
-        "key_endpoints": {
-            "catalog": "GET /api/catalog",
+        "key_endpoints": {            "catalog": "GET /api/catalog",
             "student": "GET /api/students/S2026001",
             "trial": "POST /api/trials",
             "confirm_trial": "POST /api/trials/{trial_id}/confirm",
             "confirm_batch": "POST /api/confirmations",
+            "open_prepayment": "POST /api/prepayments",
+            "register_session": "POST /api/prepayments/{prepayment_id}/sessions",
+            "finance_statement": "GET /api/students/{student_id}/prepayments/{required_course_id}",
             "reset_demo": "POST /api/admin/reset-demo",
         },
     }

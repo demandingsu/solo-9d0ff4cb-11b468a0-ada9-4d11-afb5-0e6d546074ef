@@ -126,6 +126,38 @@ CREATE TABLE IF NOT EXISTS trials (
     confirmed_at     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_trials_student ON trials(student_id);
+
+-- 预缴单（退费核算）：教务按「学号 + 必修课」开一笔，每生每课至多一笔。
+-- status=pending 待结算；整批抵认确认成功后置 settled，并把计费快照写入下列字段，
+-- 之后回查金额永远取自快照，不再随任何后续操作变化。
+CREATE TABLE IF NOT EXISTS prepayments (
+    id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id                TEXT NOT NULL REFERENCES students(id),
+    required_course_id        TEXT NOT NULL REFERENCES required_courses(id),
+    prepaid_hours             INTEGER NOT NULL CHECK (prepaid_hours > 0),
+    unit_price_cents          INTEGER NOT NULL CHECK (unit_price_cents > 0),
+    status                    TEXT NOT NULL DEFAULT 'pending',  -- pending / settled
+    created_at                TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    settled_at                TEXT,
+    settlement_batch_id       TEXT,                 -- 结算它的抵认批次号
+    settlement_recognition_id INTEGER REFERENCES recognitions(id),
+    settled_attended_hours    INTEGER,              -- 确认前已计费的课次学时（快照）
+    refund_cents              INTEGER,              -- 结算时冻结的应退金额（整数分）
+    UNIQUE(student_id, required_course_id)
+);
+CREATE INDEX IF NOT EXISTS idx_prepayments_student ON prepayments(student_id);
+
+-- 课次登记（「按课次号登记已上学时」）：同一预缴单下同一课次号只有一条回执。
+CREATE TABLE IF NOT EXISTS prepayment_sessions (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    prepayment_id INTEGER NOT NULL REFERENCES prepayments(id) ON DELETE CASCADE,
+    session_no    TEXT NOT NULL,                    -- 课次号
+    hours         INTEGER NOT NULL CHECK (hours > 0),
+    receipt_no    TEXT NOT NULL UNIQUE,             -- 回执号；同课次同学时重报返回原值
+    registered_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    UNIQUE(prepayment_id, session_no)
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_prepayment ON prepayment_sessions(prepayment_id);
 """
 
 

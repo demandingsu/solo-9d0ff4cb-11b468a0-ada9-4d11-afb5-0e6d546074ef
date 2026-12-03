@@ -1,33 +1,47 @@
 ============================= test session starts ==============================
-platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0 -- /tmp/gsb-venv/bin/python
+platform linux -- Python 3.11.2, pytest-9.2.0, pluggy-1.7.0 -- /usr/bin/python3
 cachedir: .pytest_cache
 rootdir: /workspace
 configfile: pytest.ini
 plugins: anyio-4.16.0
-collecting ... collected 17 items
+collecting ... collected 31 items
 
-tests/test_api.py::test_health_docs_and_root PASSED                      [  5%]
-tests/test_api.py::test_seed_data_shape PASSED                           [ 11%]
-tests/test_api.py::test_trial_baseline_optimum_numbers PASSED            [ 17%]
-tests/test_api.py::test_empty_trial_equals_baseline PASSED               [ 23%]
-tests/test_api.py::test_trial_does_not_occupy_records PASSED             [ 29%]
-tests/test_api.py::test_compliant_worse_tentative_can_be_confirmed PASSED [ 35%]
-tests/test_api.py::test_mixed_batch_one_invalid_rejects_all PASSED       [ 41%]
-tests/test_api.py::test_batch_internal_record_conflict_rejected PASSED   [ 47%]
-tests/test_api.py::test_combo_mismatch_and_missing_record_flagged_at_trial PASSED [ 52%]
-tests/test_api.py::test_unknown_student_and_combo_404 PASSED             [ 58%]
-tests/test_api.py::test_old_trial_meets_conflict_and_existing_kept PASSED [ 64%]
-tests/test_api.py::test_old_trial_still_confirmable_if_state_unchanged PASSED [ 70%]
-tests/test_api.py::test_record_limit_16_and_duplicate PASSED             [ 76%]
-tests/test_api.py::test_unknown_ext_code_rejected PASSED                 [ 82%]
-tests/test_api.py::test_delete_record_protected_when_confirmed PASSED    [ 88%]
-tests/test_api.py::test_reset_demo_restores_seed PASSED                  [ 94%]
-tests/test_api.py::test_solver_prefers_global_optimum_over_greedy PASSED [100%]
+tests/test_api.py::test_health_docs_and_root PASSED                      [  3%]
+tests/test_api.py::test_seed_data_shape PASSED                           [  6%]
+tests/test_api.py::test_trial_baseline_optimum_numbers PASSED            [  9%]
+tests/test_api.py::test_empty_trial_equals_baseline PASSED               [ 12%]
+tests/test_api.py::test_trial_does_not_occupy_records PASSED             [ 16%]
+tests/test_api.py::test_compliant_worse_tentative_can_be_confirmed PASSED [ 19%]
+tests/test_api.py::test_mixed_batch_one_invalid_rejects_all PASSED       [ 22%]
+tests/test_api.py::test_batch_internal_record_conflict_rejected PASSED   [ 25%]
+tests/test_api.py::test_combo_mismatch_and_missing_record_flagged_at_trial PASSED [ 29%]
+tests/test_api.py::test_unknown_student_and_combo_404 PASSED             [ 32%]
+tests/test_api.py::test_old_trial_meets_conflict_and_existing_kept PASSED [ 35%]
+tests/test_api.py::test_old_trial_still_confirmable_if_state_unchanged PASSED [ 38%]
+tests/test_api.py::test_record_limit_16_and_duplicate PASSED             [ 41%]
+tests/test_api.py::test_unknown_ext_code_rejected PASSED                 [ 45%]
+tests/test_api.py::test_delete_record_protected_when_confirmed PASSED    [ 48%]
+tests/test_api.py::test_reset_demo_restores_seed PASSED                  [ 51%]
+tests/test_api.py::test_solver_prefers_global_optimum_over_greedy PASSED [ 54%]
+tests/test_refunds.py::test_open_prepayment_pending_finance_view PASSED  [ 58%]
+tests/test_refunds.py::test_open_prepayment_rejections PASSED            [ 61%]
+tests/test_refunds.py::test_session_receipt_idempotent_and_changed_hours PASSED [ 64%]
+tests/test_refunds.py::test_direct_confirm_settles_only_involved_prepayments PASSED [ 67%]
+tests/test_refunds.py::test_confirm_via_trial_settles PASSED             [ 70%]
+tests/test_refunds.py::test_failed_batch_leaves_prepayments_pending_and_sessions_intact PASSED [ 74%]
+tests/test_refunds.py::test_batch_of_two_settles_both_only_when_whole_batch_ok PASSED [ 77%]
+tests/test_refunds.py::test_after_confirmation_rejects_new_sessions_and_prepayments PASSED [ 80%]
+tests/test_refunds.py::test_snapshot_unchanged_by_later_batches PASSED   [ 83%]
+tests/test_refunds.py::test_trial_confirm_failure_does_not_settle PASSED [ 87%]
+tests/test_refunds.py::test_confirmation_without_prepayment_settles_nothing PASSED [ 90%]
+tests/test_refunds.py::test_settlement_with_zero_sessions_refunds_full_prepayment PASSED [ 93%]
+tests/test_refunds.py::test_openapi_lists_refund_paths PASSED            [ 96%]
+tests/test_refunds.py::test_finance_query_without_prepayment_404 PASSED  [100%]
 
 =============================== warnings summary ===============================
-../tmp/gsb-venv/lib/python3.11/site-packages/fastapi/testclient.py:1
-  /tmp/gsb-venv/lib/python3.11/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+../tmp/gsb-libs/fastapi/testclient.py:1
+  /tmp/gsb-libs/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================== 17 passed, 1 warning in 1.87s =========================
+======================== 31 passed, 1 warning in 3.88s =========================

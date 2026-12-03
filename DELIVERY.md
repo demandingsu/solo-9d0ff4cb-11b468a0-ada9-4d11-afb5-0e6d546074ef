@@ -1,12 +1,12 @@
-# 交付报告：交换生抵认补修试算 API
+# 交付报告：交换生抵认补修试算 + 退费核算 API
 
-交付时间：2026-12-02　工作区：`/workspace`（git 分支 `main`，基线提交 `1ebca78`，交付改动均为新增文件，未提交）
+交付时间：2026-12-03（第二轮追加退费核算）　工作区：`/workspace`（git 分支 `main`，基线提交 `f77b5a9`，交付改动均为工作区文件，未提交）
 
 ## 1. 需求对照与做成的功能
 
 | 需求 | 落地方式 | 状态 |
 |---|---|---|
-| 用 FastAPI 做 API | FastAPI 应用 `app/main.py`，12 个路由，自动生成 OpenAPI 与 `/docs` Swagger UI | ✅ 实测 |
+| 用 FastAPI 做 API | FastAPI 应用 `app/main.py`，18 个路由操作，自动生成 OpenAPI 与 `/docs` Swagger UI | ✅ 实测 |
 | SQLite 存必修学时 | `required_courses.required_hours`（6 门必修，96/80/64/64/80/48） | ✅ |
 | 存各门认可的外校课组合 | `combos` + `combo_items`（6 门必修共 14 个组合，构件来自 20 个外校课程目录） | ✅ |
 | 存该生已修记录，最多 16 条 | `student_records`，应用层 `RECORD_LIMIT` 强制 + 测试；种子学生 8 条、5 条 | ✅ 实测第 17 条被拒 |
@@ -18,23 +18,32 @@
 | 合规暂选即使增加补修也能确认 | 确认只校验合规（组合归属、记录存在、占用/冲突），不校验最优性；+40 的暂选成功确认 | ✅ 实测 201 |
 | 确认按当前记录核对，一项无效整批退回，原有确认照旧 | `validate_selections` 实时查库；`apply_batch` 单事务插入；失败抛 409 `BATCH_INVALID` 且不插入；旧试算置 `conflict` | ✅ 两个场景实测 |
 | Docker Compose 启动，/docs 演示 | `Dockerfile`（python:3.11-slim + uvicorn，含 HEALTHCHECK）、`docker-compose.yml`（端口 8000、`./data:/data` 卷、健康检查） | ⚠️ 产物完成并静态/等价验证；交付沙箱无 Docker 守护进程，未能实跑 compose（见第 4 节） |
-| 交付前查看实际改动 | 已执行 `git status`/文件树/日志审查；全部源码与测试在工作区 | ✅ |
+| 加退费核算 API：教务按学号和必修课开预缴单（预缴学时、每学时单价整数分） | `prepayments` 表 + `POST /api/prepayments`；每生每必修一笔 | ✅ 实测 |
+| 按课次号登记已上学时；同课次原学时重报返回原回执；改报/累计超预缴退回 | `prepayment_sessions`（UNIQUE(prepayment, session_no)）+ `POST /api/prepayments/{id}/sessions`；201 新建 / 200 原回执 / 409 两类退回 | ✅ 测试 + 演示 |
+| 课次先于确认入账；确认后拒绝新课次与新开预缴单 | 结算后 `PREPAYMENT_SETTLED`、已有确认 `REQUIRED_ALREADY_CONFIRMED` 拦截 | ✅ 实测 |
+| 直接确认与凭试算单确认一致；只有整批成功才结算本批涉及预缴单；整批退回时预缴单与课次照旧 | 结算钩子放在 `apply_batch` 同一事务内，两入口共用；失败整批回滚 | ✅ 测试 + 演示 |
+| 财务按学号+必修查单：未确认待结算；确认后按未用学时×单价列应退额，并给已上学时与抵认批次；回查金额不变 | `GET /api/students/{id}/prepayments/{req}`；结算写 `settled_attended_hours/refund_cents/settlement_batch_id` 快照 | ✅ 实测 |
+| 交付前核对改动、自测报课次与确认交错及整批确认失败、写清实现/实测/未完成项 | 本文件、`docs/demo-run.txt`、`docs/pytest-run.txt`（31 passed） | ✅ |
 | 试一次「暂选导致多补课」 | 场景一，真实 HTTP 全链路 | ✅ 见 2.1 |
 | 试一次「旧试算遇到冲突」 | 场景二，真实 HTTP 全链路 | ✅ 见 2.2 |
 
 附加能力：学生/记录增删、目录查询、旧试算快照与 `live_check` 指纹复检（`stale`）、
-直接整批确认端点、演示数据一键重置、统一错误体、17 个 pytest 用例、纯标准库演示脚本。
+直接整批确认端点、演示数据一键重置、统一错误体、31 个 pytest 用例、纯标准库演示脚本。
 
 ## 2. 实测结果（均为本轮真实执行输出）
 
 ### 2.0 自动化测试
 
-命令：`/tmp/gsb-venv/bin/python -m pytest tests/ -v`
-结果：**17 passed**（存档 `docs/pytest-run.txt`），覆盖：
+命令：`PYTHONPATH=/tmp/gsb-libs python3 -m pytest tests/ -v`
+结果：**31 passed**（存档 `docs/pytest-run.txt`）。原 17 个抵认试算用例覆盖：
 健康检查与 /docs、种子形态、场景一精确数字（56/96/40）、空试算、试算不占记录、
 更差暂选可确认与重复确认拒绝、混合批次原子回退、批内记录冲突、组合错配/缺记录、
 旧试算冲突全链路、状态未变旧试算仍可确认、16 条上限与重复、未知外校代码、
 已占用记录禁删、重置恢复、求解器全局最优单元测试。
+新增 14 个退费核算用例（`tests/test_refunds.py`）：开单校验与待结算查单、回执幂等/改报/超额、
+直接确认只结算本批涉及的单、凭试算单确认结算、整批失败不结算且课次保留、
+两单整批同时结算、确认后拒绝新课次与新开预缴单、快照不被后续批次改变、
+试算确认失败不结算、无预缴单确认零结算、零课次全额退、OpenAPI 退费路由、未开单 404。
 
 ### 2.1 场景一：暂选导致多补课（真实服务 + `scripts/demo.py`，存档 `docs/demo-run.txt`，断言全过，退出码 0）
 
@@ -91,7 +100,31 @@ S2026002 陈晨（5 条记录，种子确认 R3→C31）：
 5. 再查学生：确认态为 `{R3:C31（种子原有）, R2:C21（期间新批）}`，
    **旧试算的 R1→C12 未写入**——整批退回、原有确认照旧得到验证。
 
-### 2.3 原子退回与上限的附加实测
+### 2.3 退费核算实测（场景三，真实服务 + `scripts/demo.py`，存档 `docs/demo-run.txt`）
+
+S2026002 上开两张预缴单：R1（40 学时 × 1200 分）、R4（30 学时 × 900 分）。
+
+| 步骤 | 实测结果 |
+|---|---|
+| 开单后财务查单 | `status_label=待结算`，`amount.refund_cents=null` |
+| 课次 `S-R1-01` 12 学时首报 | 201，回执 `RCPT-...` |
+| 同课次同 12 学时重报 | **200 原回执**，`idempotent=true`，已上学时仍 12 |
+| 同课次改报 20 学时 | 409 `SESSION_HOURS_MISMATCH`，原回执照旧 |
+| 新课次 29 学时（累计 41 > 40） | 409 `SESSION_HOURS_EXCEED`，`would_exceed_by=1`，不计入 |
+| 交错：整批 `[R1→C11(被占), R4→C41]` | 409 `BATCH_INVALID`（`RECORD_ALREADY_USED`）；两单仍待结算、课次仍 12/6 |
+| 失败批后再登记 `S-R1-02` 8 学时 | 201（失败批不影响后续登记） |
+| 合规批 `[R4→C41]` | 201，`settlement_count=1`：已上 6、未用 24、应退 21600 分（216.00 元） |
+| 财务查 R4 | `已结算`，`settlement.batch_id` = 本批，`recognition.combo_id=C41` |
+| 财务查 R1 | 仍待结算（本批未涉及），已上学时 20 照常累计 |
+| 结算后新登记课次 | 409 `PREPAYMENT_SETTLED` |
+| 结算后同课次原学时重报 | 200 原回执（幂等，不产生新计费） |
+| 结算后同必修新开预缴单 | 409 `REQUIRED_ALREADY_CONFIRMED` |
+| 回查已结算单 | `amount`/`settlement` 与首次查单完全一致 |
+| 凭试算单确认 R5 预缴单 | 201，同样结算：应退 (80−20)×1500 = 90000 分 |
+
+演示脚本共 **65 条断言全 PASS**，退出码 0；服务日志无 traceback。
+
+### 2.4 原子退回与上限的附加实测
 
 - S2026001 混合批 `[R1→C11（MATH-EXT-01 已被 R2 占用，无效）, R4→C41（合法）]`
   → 409 `BATCH_INVALID`，错误码 `RECORD_ALREADY_USED`；回查确认态仍为 `{R3:C31, R2:C21}`，
@@ -104,15 +137,16 @@ S2026002 陈晨（5 条记录，种子确认 R3→C31）：
   自动建目录、建表、播种成功（2 学生各 8/5 条记录、各 1 条种子确认）。
 - 演示脚本总计 30+ 条断言全部 PASS，进程退出码 0。
 
-### 2.4 静态与配置核查
+### 2.5 静态与配置核查
 
 - `docker-compose.yml` 通过 PyYAML 解析：服务 `credit-api`、`build .`、端口 `8000:8000`、
   `DB_PATH=/data/credit.db`、卷 `./data:/data`、healthcheck 齐全。
-- `GET /docs` 返回 200 且页面含 Swagger 标识；`GET /openapi.json` 列出全部 12 个路径。
+- `GET /docs` 返回 200 且页面含 Swagger 标识；`GET /openapi.json` 列出全部 16 个路径，
+  含退费核算的 5 个路由，课次登记同时声明 201/200 响应。
 - 交付文件树（除 `.git`、缓存与被忽略的 `data/*.db`）：
   `Dockerfile  docker-compose.yml  requirements.txt  pytest.ini  README.md  DELIVERY.md
-  .dockerignore  .gitignore  app/（7 个模块）  app/routers/api.py  scripts/demo.py
-  tests/test_api.py  docs/demo-run.txt  docs/pytest-run.txt`。
+  .dockerignore  .gitignore  app/（8 个模块，新增 refunds.py）  app/routers/api.py
+  scripts/demo.py  tests/test_api.py  tests/test_refunds.py  docs/demo-run.txt  docs/pytest-run.txt`。
 
 ## 3. 怎么复现
 
@@ -120,14 +154,13 @@ S2026002 陈晨（5 条记录，种子确认 R3→C31）：
 # 有 Docker 的环境（验收推荐）
 docker compose up --build
 # 浏览器打开 http://localhost:8000/docs，按 README 第三节点击；或另开终端：
-python3 scripts/demo.py            # 自动重置并跑完两个规定场景，退出码 0
+python3 scripts/demo.py            # 自动重置并跑完抵认两场景 + 退费核算交错场景，退出码 0
 
-# 无 Docker 的环境（本轮实测方式）
-python3 -m venv /tmp/gsb-venv && /tmp/gsb-venv/bin/pip install -r requirements.txt \
-  pytest httpx
-/tmp/gsb-venv/bin/python -m uvicorn app.main:app --app-dir /workspace --port 8000 &
+# 无 Docker 的环境（本轮实测方式；本沙箱无 ensurepip，故用 pip.pyz 装到独立目录）
+python3 /tmp/gsb-tools/pip.pyz install --target /tmp/gsb-libs -r /workspace/requirements.txt pytest httpx
+PYTHONPATH=/tmp/gsb-libs python3 -m uvicorn app.main:app --app-dir /workspace --port 8000 &
 python3 scripts/demo.py
-/tmp/gsb-venv/bin/python -m pytest tests/ -v
+PYTHONPATH=/tmp/gsb-libs python3 -m pytest tests/ -v
 ```
 
 ## 4. 余项与已知限制（如实说明）
@@ -148,20 +181,30 @@ python3 scripts/demo.py
    纯离线浏览器打开 `/docs` 时交互界面的 JS/CSS 可能加载不出，但 `/openapi.json` 与
    所有 API 不受影响，`scripts/demo.py` 与 curl 可完整演示；如需完全离线可再加
    `swagger-ui-dist` 本地挂载（当前未做，避免引入额外打包复杂度）。
-4. **无鉴权/多用户**：按题面做的是教务内网演示 API；`/api/admin/reset-demo` 可清空数据，
+4. **退费核算的口径选择**：应退额按「未用学时 × 预缴单价」计算（未用学时 = 预缴学时 − 已上学时），
+   不对课次与抵认组合的学时做二次换算；若财务要求按抵认学时/实际课表退费，只需在
+   `refunds.settle_prepayments_for_batch` 中替换 attended 的取值口径，快照字段与接口不变。
+   另外，课次号在**同一预缴单内**唯一（不同预缴单可用相同课次号）；
+   结算只在本批确认涉及的必修上触发，未被确认的预缴单可一直保持待结算。
+5. **无鉴权/多用户**：按题面做的是教务内网演示 API；`/api/admin/reset-demo` 可清空数据，
    生产化前应加认证与角色（教务确认权限）、操作审计，并把重置端点关掉或加权限。
-5. **并发确认**：单进程 SQLite + 校验后事务 + 唯一约束兜底；高并发下两个批次同时确认
+6. **并发确认**：单进程 SQLite + 校验后事务 + 唯一约束兜底；高并发下两个批次同时确认
    同一记录时，败者会收到 409 `BATCH_CONFLICT`（整批回滚），不会产生脏数据，
    但未做队列化/乐观锁重试；对选课季教务老师低频操作足够。
-6. **记录与组合按外校课程代码精确匹配**，且同一学生同一 `ext_code` 仅一条记录
+7. **记录与组合按外校课程代码精确匹配**，且同一学生同一 `ext_code` 仅一条记录
    （归一化成绩单）；若需要同一外校课多次修读/多学期多条，可放宽唯一约束并在
    组合解析中增加选择规则（当前 16 条上限仍由计数保证）。
-7. 演示库在实测后已调用重置接口回到种子态；交付工作区中的 `data/credit.db`
+8. 演示库在实测后已调用重置接口回到种子态；交付工作区中的 `data/credit.db`
    为本地运行产物且被 `.gitignore` 忽略，容器首次启动（或删除该文件）会自动重建播种。
 
 ## 5. 结论
 
-题面要求的核心闭环已全部实现并经真实 HTTP 与自动化测试双重验证：
+第二轮追加的退费核算闭环同样经真实 HTTP 与自动化测试验证：
+**开预缴单（待结算）→ 按课次登记计费（回执幂等/改报与超额退回）→ 课次与整批确认交错
+→ 只有整批成功才结算本批涉及的预缴单 → 财务查单按未用学时×单价列出应退额、给出已上学时与
+抵认批次，快照回查不变 → 确认后拒绝新课次与新预缴单**；整批失败不结算、课次原样保留。
+
+第一轮的抵认试算闭环也全部实现并经真实 HTTP 与自动化测试双重验证：
 **试算（不占记录、沿用已确认、双方案最省清单 + 学时差）→ 老师更差但合规的暂选可确认
 → 确认时按当前记录整批核对、一项无效全批退回且原有确认照旧 → 旧试算冲突可被检出并拒绝**；
 两个指定剧情均按预期产生 `+40 学时` 的多补课结论与 `409 RECORD_ALREADY_USED` 的旧试算冲突。
